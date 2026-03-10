@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Financials Dashboard | Gween's Bake n Brew</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f8f6f3; color: #4a332a; }
+        h1, h2, h3, .font-serif { font-family: 'Playfair Display', serif; }
+        
+        .view-pane { display: none; }
+        .view-pane.active { display: block; animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .tab-btn { border-bottom: 3px solid transparent; color: #8b6b5d; padding: 1rem 0; font-weight: 600; transition: all 0.2s; white-space: nowrap; }
+        .tab-btn:hover { color: #5c4033; }
+        .tab-btn.active { color: #5c4033; border-bottom-color: #5c4033; }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #e8dcd5; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #cda896; }
+
+        #toast-container { transition: transform 0.3s ease-out, opacity 0.3s ease-out; transform: translateY(100%); opacity: 0; }
+        #toast-container.show { transform: translateY(0); opacity: 1; }
+    </style>
+</head>
+<body class="selection:bg-[#f5e6de] selection:text-[#4a332a]">
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast-container" class="fixed bottom-6 right-6 z-[100] flex items-center gap-3 px-5 py-4 rounded-xl shadow-2xl font-bold text-sm pointer-events-none">
+        <i id="toast-icon" data-lucide="check-circle" class="w-5 h-5"></i>
+        <span id="toast-msg">Action completed!</span>
+    </div>
+
+    <!-- LOADING SPINNER -->
+    <div id="loading-overlay" class="fixed inset-0 bg-black/50 flex items-center justify-center z-[200] hidden">
+        <div class="bg-white p-6 rounded-xl shadow-lg flex items-center gap-3">
+            <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-[#5c4033]"></div>
+            <span class="text-[#5c4033] font-medium">Processing...</span>
+        </div>
+    </div>
+
+    <!-- AUTHENTICATION -->
+    <div id="auth-layout" class="min-h-screen flex items-center justify-center bg-[#fdf8f5] p-4">
+        <div class="bg-white p-10 rounded-3xl shadow-xl w-full max-w-md border border-[#e8dcd5]">
+            <div class="text-center mb-8">
+                <div class="w-16 h-16 bg-[#5c4033] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md"><i data-lucide="landmark" class="w-8 h-8"></i></div>
+                <h1 class="text-2xl font-bold font-serif text-[#4a332a]">Financials Portal</h1>
+                <p class="text-[#8b6b5d] text-sm mt-1">Gween's Bake n Brew</p>
+            </div>
+            <div id="login-error" class="hidden bg-red-50 text-red-600 p-3 rounded-lg text-sm font-medium border border-red-200 mb-6 text-center"></div>
+            <form onsubmit="handleLogin(event)" class="space-y-4">
+                <input type="email" id="login-email" required oninput="validateEmail()" class="w-full border border-[#e8dcd5] p-3.5 rounded-xl outline-none focus:border-[#5c4033]" placeholder="finance@gweens.com">
+                <div id="email-error" class="text-red-500 text-sm hidden">Invalid email format.</div>
+                <input type="password" id="login-pwd" required class="w-full border border-[#e8dcd5] p-3.5 rounded-xl outline-none focus:border-[#5c4033]" placeholder="Password">
+                <button type="submit" id="btn-login" class="w-full bg-[#5c4033] text-white py-3.5 rounded-xl font-bold hover:bg-[#4a332a] shadow-md mt-2">Access Ledger</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MAIN APP -->
+    <div id="app-layout" class="hidden min-h-screen flex flex-col">
+        <!-- Top Nav -->
+        <header class="bg-[#4a332a] text-white shadow-md z-50">
+            <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="landmark" class="w-6 h-6 text-[#f5e6de]"></i>
+                    <span class="font-bold text-lg tracking-wide font-serif">Gween's <span class="text-[#cda896] font-sans text-sm tracking-widest ml-1">FINANCE</span></span>
+                </div>
+                <div class="flex items-center gap-6">
+                    <span class="text-sm font-medium text-[#e8dcd5] hidden md:block" id="admin-name">Finance Manager</span>
+                    <button onclick="adminLogout()" class="bg-[#5c4033] p-2 rounded-lg text-[#f5e6de] hover:text-white hover:bg-[#3a2720] transition-colors" title="Logout"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Sub Nav (Tabs) -->
+        <div class="bg-white border-b border-[#e8dcd5] sticky top-0 z-40 shadow-sm overflow-x-auto">
+            <div class="max-w-7xl mx-auto px-6 flex gap-8 min-w-max">
+                <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-btn active flex items-center gap-2"><i data-lucide="bar-chart-2" class="w-4 h-4"></i> Dashboard</button>
+                <button onclick="switchTab('contacts')" id="tab-contacts" class="tab-btn flex items-center gap-2"><i data-lucide="users" class="w-4 h-4"></i> Contacts Directory</button>
+                <button onclick="switchTab('apar')" id="tab-apar" class="tab-btn flex items-center gap-2"><i data-lucide="files" class="w-4 h-4"></i> Payables & Receivables</button>
+                <button onclick="switchTab('transactions')" id="tab-transactions" class="tab-btn flex items-center gap-2"><i data-lucide="arrow-left-right" class="w-4 h-4"></i> Cash Transactions</button>
+                <button onclick="switchTab('budget')" id="tab-budget" class="tab-btn flex items-center gap-2"><i data-lucide="target" class="w-4 h-4"></i> Budget Control</button>
+                <button onclick="switchTab('ledger')" id="tab-ledger" class="tab-btn flex items-center gap-2"><i data-lucide="book-open" class="w-4 h-4"></i> General Ledger</button>
+                <button onclick="switchTab('reports')" id="tab-reports" class="tab-btn flex items-center gap-2"><i data-lucide="pie-chart" class="w-4 h-4"></i> Reports (P&L)</button>
+            </div>
+        </div>
+
+        <!-- Content Area -->
+        <main class="flex-1 max-w-7xl w-full mx-auto p-6 lg:p-8">
+            
+            <!-- 1. DASHBOARD -->
+            <section id="dashboard-view" class="view-pane active">
+                <div class="flex justify-between items-end mb-8">
+                    <div><h2 class="text-3xl font-bold font-serif text-[#4a332a]">Financial Overview</h2></div>
+                    <button onclick="fetchDashboardStats()" class="bg-white border border-[#e8dcd5] text-[#5c4033] px-4 py-2 rounded-lg hover:bg-[#fdf8f5] text-sm font-bold shadow-sm flex items-center gap-2"><i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh</button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                    <div class="bg-gradient-to-br from-green-50 to-emerald-100 p-6 rounded-3xl border border-green-200 shadow-sm flex items-center justify-between transform transition hover:scale-[1.02]">
+                        <div><p class="text-xs font-bold text-green-700 uppercase tracking-wider mb-1">Cash on Hand / Bank</p><h3 class="text-4xl font-bold text-green-900 font-mono" id="stat-cash">₱0.00</h3></div>
+                        <div class="bg-white p-3 rounded-2xl text-green-600 shadow-sm"><i data-lucide="wallet" class="w-8 h-8"></i></div>
+                    </div>
+                    <div class="bg-white p-6 rounded-3xl border border-[#e8dcd5] shadow-sm flex items-center justify-between transform transition hover:scale-[1.02]">
+                        <div><p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Accounts Receivable</p><h3 class="text-3xl font-bold text-blue-600 font-mono" id="stat-ar">₱0.00</h3><p class="text-xs text-gray-400 mt-1">Pending from Customers</p></div>
+                        <div class="bg-blue-50 p-3 rounded-2xl text-blue-600"><i data-lucide="arrow-down-left" class="w-8 h-8"></i></div>
+                    </div>
+                    <div class="bg-white p-6 rounded-3xl border border-[#e8dcd5] shadow-sm flex items-center justify-between transform transition hover:scale-[1.02]">
+                        <div><p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Accounts Payable</p><h3 class="text-3xl font-bold text-red-600 font-mono" id="stat-ap">₱0.00</h3><p class="text-xs text-gray-400 mt-1">Unpaid Supplier Bills</p></div>
+                        <div class="bg-red-50 p-3 rounded-2xl text-red-500"><i data-lucide="arrow-up-right" class="w-8 h-8"></i></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. CONTACTS DIRECTORY -->
+            <section id="contacts-view" class="view-pane">
+                <div class="flex justify-between items-end mb-8">
+                    <div><h2 class="text-3xl font-serif font-bold text-[#4a332a]">Contacts Directory</h2><p class="text-gray-500 mt-1">Manage Vendors, Suppliers, and B2B Customers.</p></div>
+                    <button onclick="document.getElementById('contact-modal').classList.remove('hidden')" class="bg-[#5c4033] text-white px-5 py-2.5 rounded-xl font-bold shadow-md hover:bg-[#4a332a] flex items-center gap-2 transition-all"><i data-lucide="user-plus" class="w-4 h-4"></i> Add Contact</button>
+                </div>
+                <div class="bg-white rounded-3xl border border-[#e8dcd5] shadow-sm overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-[#fdf8f5] text-gray-500 border-b border-[#e8dcd5]"><tr><th class="p-6">Contact Name</th><th class="p-6">Type</th><th class="p-6">Email Address</th><th class="p-6">Phone Number</th></tr></thead>
+                        <tbody id="contacts-table" class="divide-y divide-[#f0e4dd]"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 3. AP / AR -->
+            <section id="apar-view" class="view-pane">
+                <div class="flex justify-between items-end mb-8">
+                    <div><h2 class="text-3xl font-serif font-bold text-[#4a332a]">Payables & Receivables</h2><p class="text-gray-500 mt-1">Generate invoices and record supplier bills.</p></div>
+                    <button onclick="openInvoiceModal()" class="bg-[#5c4033] text-white px-5 py-2.5 rounded-xl font-bold shadow-md hover:bg-[#4a332a] flex items-center gap-2 transition-all"><i data-lucide="file-plus" class="w-4 h-4"></i> Create Invoice / Bill</button>
+                </div>
+                <div class="bg-white rounded-3xl border border-[#e8dcd5] shadow-sm overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-[#fdf8f5] text-gray-500 border-b border-[#e8dcd5]"><tr><th class="p-6">Document #</th><th class="p-6">Type & Contact</th><th class="p-6">Dates</th><th class="p-6">Total Amount</th><th class="p-6">Balance Due</th><th class="p-6">Status</th><th class="p-6 text-right">Action</th></tr></thead>
+                        <tbody id="apar-table" class="divide-y divide-[#f0e4dd]"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 4. TRANSACTIONS -->
+            <section id="transactions-view" class="view-pane">
+                <div class="flex justify-between items-end mb-8">
+                    <div><h2 class="text-3xl font-serif font-bold text-[#4a332a]">Record Transaction</h2><p class="text-gray-500 mt-1">Log direct cash collections or disbursements.</p></div>
+                </div>
+                <div class="bg-white rounded-3xl border border-[#e8dcd5] shadow-sm p-8 max-w-3xl">
+                    <form onsubmit="submitTransaction(event)" class="space-y-6">
+                        <div class="grid grid-cols-2 gap-6">
+                            <div><label class="block text-sm font-bold mb-2 text-gray-700">Transaction Type</label><select id="tx-type" class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] bg-[#fdf8f5]"><option value="Collection">Collection (Cash In)</option><option value="Disbursement">Disbursement (Cash Out)</option></select></div>
+                            <div><label class="block text-sm font-bold mb-2 text-gray-700">Date</label><input type="date" id="tx-date" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033]"></div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold mb-2 text-gray-700">Related Account (Revenue/Expense Category)</label>
+                            <select id="tx-account" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033]"></select>
+                        </div>
+                        <div class="grid grid-cols-2 gap-6">
+                            <div><label class="block text-sm font-bold mb-2 text-gray-700">Amount (₱)</label><input type="number" id="tx-amount" step="0.01" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] font-mono text-lg" placeholder="0.00"></div>
+                            <div><label class="block text-sm font-bold mb-2 text-gray-700">Payment Method</label><select id="tx-method" class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033]"><option>Cash</option><option>Bank Transfer</option><option>Check</option><option>Credit Card</option></select></div>
+                        </div>
+                        <div><label class="block text-sm font-bold mb-2 text-gray-700">Description / Notes</label><input type="text" id="tx-desc" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033]" placeholder="e.g. Daily POS Sales Remittance"></div>
+                        <div class="pt-4 border-t border-[#e8dcd5]"><button type="submit" class="w-full bg-[#5c4033] text-white py-4 rounded-xl font-bold hover:bg-[#4a332a] shadow-md flex items-center justify-center gap-2"><i data-lucide="check-circle"></i> Record to General Ledger</button></div>
+                    </form>
+                </div>
+            </section>
+
+            <!-- 5. BUDGETS -->
+            <section id="budget-view" class="view-pane">
+                 <div class="flex justify-between items-end mb-8">
+                    <div><h2 class="text-3xl font-serif font-bold text-[#4a332a]">Budget Management</h2><p class="text-gray-500 mt-1">Track actual spending against monthly budget limits.</p></div>
+                 </div>
+                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6" id="budgets-container"></div>
+            </section>
+
+            <!-- 6. GENERAL LEDGER -->
+            <section id="ledger-view" class="view-pane">
+                 <div class="flex justify-between items-end mb-8">
+                    <div><h2 class="text-3xl font-serif font-bold text-[#4a332a]">General Ledger</h2><p class="text-gray-500 mt-1">Master double-entry accounting records. Automatically updated.</p></div>
+                 </div>
+                 <div class="bg-white rounded-3xl border border-[#e8dcd5] shadow-sm overflow-hidden">
+                    <div class="overflow-x-auto h-[600px] custom-scroll relative">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-[#fdf8f5] text-[#5c4033] border-b border-[#e8dcd5] sticky top-0 shadow-sm">
+                                <tr><th class="p-4 font-bold">Date</th><th class="p-4 font-bold">Description</th><th class="p-4 font-bold">Account</th><th class="p-4 font-bold text-right">Debit (Dr)</th><th class="p-4 font-bold text-right">Credit (Cr)</th></tr>
+                            </thead>
+                            <tbody id="gl-table" class="divide-y divide-[#f0e4dd]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 7. REPORTS (P&L) -->
+            <section id="reports-view" class="view-pane">
+                <div class="flex justify-between items-end mb-8">
+                    <div><h2 class="text-3xl font-serif font-bold text-[#4a332a]">Profit & Loss Statement</h2><p class="text-gray-500 mt-1">Real-time Income Statement generated from the Ledger.</p></div>
+                    <div class="flex gap-2">
+                        <input type="month" id="pl-month" class="border border-[#e8dcd5] rounded-xl p-2 outline-none focus:border-[#5c4033] bg-white">
+                        <button onclick="fetchProfitLoss()" class="bg-[#5c4033] text-white px-4 py-2 rounded-xl font-bold shadow-md hover:bg-[#4a332a]">Generate</button>
+                    </div>
+                </div>
+                
+                <div class="max-w-3xl mx-auto bg-white border border-[#e8dcd5] rounded-3xl shadow-lg overflow-hidden">
+                    <div class="p-8 border-b border-[#e8dcd5] text-center bg-[#fdf8f5]">
+                        <h3 class="font-serif font-bold text-2xl text-[#4a332a]">Gween's Bake n Brew</h3>
+                        <p class="text-gray-500 font-medium">Income Statement</p>
+                        <p class="text-sm text-[#8b6b5d] mt-1" id="pl-date-label">For the Month Ending: ---</p>
+                    </div>
+                    
+                    <div class="p-8 space-y-6 text-sm">
+                        <!-- Revenue Section -->
+                        <div>
+                            <h4 class="font-bold text-[#4a332a] uppercase tracking-wider border-b border-gray-200 pb-2 mb-3">Revenues</h4>
+                            <div id="pl-revenues" class="space-y-2 mb-3 pl-4 text-gray-600">
+                                <!-- Populated by JS -->
+                            </div>
+                            <div class="flex justify-between font-bold text-[#4a332a] pt-2 border-t border-gray-100 pl-4">
+                                <span>Total Revenue</span><span class="font-mono text-lg" id="pl-total-rev">₱0.00</span>
+                            </div>
+                        </div>
+
+                        <!-- Expense Section -->
+                        <div class="pt-4">
+                            <h4 class="font-bold text-[#4a332a] uppercase tracking-wider border-b border-gray-200 pb-2 mb-3">Operating Expenses</h4>
+                            <div id="pl-expenses" class="space-y-2 mb-3 pl-4 text-gray-600">
+                                <!-- Populated by JS -->
+                            </div>
+                            <div class="flex justify-between font-bold text-[#4a332a] pt-2 border-t border-gray-100 pl-4">
+                                <span>Total Expenses</span><span class="font-mono text-lg" id="pl-total-exp">₱0.00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Line -->
+                    <div class="bg-[#5c4033] text-white p-6 flex justify-between items-center mt-4">
+                        <span class="font-bold text-lg uppercase tracking-widest text-[#f5e6de]">Net Income</span>
+                        <span class="font-bold font-mono text-3xl" id="pl-net-income">₱0.00</span>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- MODALS -->
+
+    <!-- ADD CONTACT MODAL -->
+    <div id="contact-modal" class="fixed inset-0 bg-[#4a332a]/60 backdrop-blur-sm flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-[#e8dcd5]">
+            <div class="p-6 border-b border-[#e8dcd5] bg-[#fdf8f5] flex justify-between items-center">
+                <h3 class="font-bold font-serif text-xl text-[#4a332a]">Add New Contact</h3>
+                <button onclick="document.getElementById('contact-modal').classList.add('hidden')"><i data-lucide="x" class="w-5 h-5 text-gray-400 hover:text-gray-700"></i></button>
+            </div>
+            <form onsubmit="submitContact(event)" class="p-8 space-y-5">
+                <div><label class="block font-bold text-gray-700 mb-1 text-sm">Entity Type</label><select id="cnt-type" class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"><option value="Customer">Customer (Receivables)</option><option value="Supplier">Supplier/Vendor (Payables)</option></select></div>
+                <div><label class="block font-bold text-gray-700 mb-1 text-sm">Business/Person Name</label><input type="text" id="cnt-name" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="block font-bold text-gray-700 mb-1 text-sm">Email</label><input type="email" id="cnt-email" class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></div>
+                    <div><label class="block font-bold text-gray-700 mb-1 text-sm">Phone</label><input type="text" id="cnt-phone" class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></div>
+                </div>
+                <div class="pt-4"><button type="submit" class="w-full bg-[#5c4033] text-white py-3.5 rounded-xl font-bold shadow-md hover:bg-[#4a332a] transition-colors">Save Contact</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- CREATE INVOICE/BILL MODAL -->
+    <div id="invoice-modal" class="fixed inset-0 bg-[#4a332a]/60 backdrop-blur-sm flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden border border-[#e8dcd5]">
+            <div class="p-6 border-b border-[#e8dcd5] bg-[#fdf8f5] flex justify-between items-center">
+                <h3 class="font-bold font-serif text-xl text-[#4a332a]">Create Document</h3>
+                <button onclick="document.getElementById('invoice-modal').classList.add('hidden')"><i data-lucide="x" class="w-5 h-5 text-gray-400 hover:text-gray-700"></i></button>
+            </div>
+            <form onsubmit="submitInvoice(event)" class="p-8 space-y-5">
+                <div class="grid grid-cols-2 gap-5">
+                    <div><label class="block font-bold text-gray-700 mb-1 text-sm">Document Type</label><select id="inv-type" class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"><option value="Receivable">Customer Invoice (AR)</option><option value="Payable">Supplier Bill (AP)</option></select></div>
+                    <div><label class="block font-bold text-gray-700 mb-1 text-sm">Document / Invoice #</label><input type="text" id="inv-num" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none placeholder-gray-300" placeholder="e.g. INV-1001"></div>
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1 text-sm">Select Contact</label>
+                    <select id="inv-contact" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></select>
+                </div>
+                <div class="grid grid-cols-2 gap-5">
+                    <div><label class="block font-bold text-gray-700 mb-1 text-sm">Issue Date</label><input type="date" id="inv-issue" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></div>
+                    <div><label class="block font-bold text-gray-700 mb-1 text-sm">Due Date</label><input type="date" id="inv-due" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></div>
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1 text-sm">Total Amount (₱)</label>
+                    <input type="number" id="inv-amount" step="0.01" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none font-mono text-lg text-[#5c4033] bg-[#fdf8f5]" placeholder="0.00">
+                </div>
+                <div><label class="block font-bold text-gray-700 mb-1 text-sm">Description (Line Item)</label><input type="text" id="inv-desc" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></div>
+                <div class="pt-4"><button type="submit" class="w-full bg-[#5c4033] text-white py-3.5 rounded-xl font-bold shadow-md hover:bg-[#4a332a] transition-colors">Generate Document</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- INVOICE PAYMENT MODAL -->
+    <div id="payment-modal" class="fixed inset-0 bg-[#4a332a]/60 backdrop-blur-sm flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-[#e8dcd5]">
+            <div class="p-6 border-b border-[#e8dcd5] bg-[#fdf8f5] flex justify-between items-center">
+                <h3 class="font-bold font-serif text-xl text-[#4a332a]" id="pay-modal-title">Process Payment</h3>
+                <button onclick="document.getElementById('payment-modal').classList.add('hidden')"><i data-lucide="x" class="w-5 h-5 text-gray-400 hover:text-gray-700"></i></button>
+            </div>
+            <form onsubmit="submitInvoicePayment(event)" class="p-8 space-y-5">
+                <input type="hidden" id="pay-inv-id">
+                <input type="hidden" id="pay-inv-type">
+                
+                <div class="bg-[#fdf8f5] border border-[#e8dcd5] p-5 rounded-2xl mb-4">
+                    <p class="text-xs text-gray-500 uppercase font-bold tracking-wider mb-1">Balance Due</p>
+                    <p class="text-3xl font-bold font-mono text-[#5c4033]" id="pay-balance">₱0.00</p>
+                </div>
+
+                <div><label class="block font-bold text-gray-700 mb-1 text-sm">Payment Amount Applied</label><input type="number" step="0.01" id="pay-amount" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none font-mono"></div>
+                <div><label class="block font-bold text-gray-700 mb-1 text-sm">Ledger Description</label><input type="text" id="pay-desc" required class="w-full border border-[#e8dcd5] p-3 rounded-xl focus:border-[#5c4033] outline-none"></div>
+                
+                <div class="pt-4"><button type="submit" class="w-full bg-green-600 text-white py-3.5 rounded-xl font-bold hover:bg-green-700 shadow-md transition-colors flex justify-center items-center gap-2" id="btn-submit-pay"><i data-lucide="check-circle"></i> Confirm</button></div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let CONTACTS = [];
+        let ACCOUNTS = [];
+
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+            
+            // P&L Date set to current month
+            const now = new Date();
+            document.getElementById('pl-month').value = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}`;
+
+            // Check if logged in already (session)
+            checkSession();
+        });
+
+        // --- TOAST NOTIFICATION ---
+        function showToast(message, isError = false) {
+            const t = document.getElementById('toast-container');
+            document.getElementById('toast-msg').innerText = message;
+            document.getElementById('toast-icon').setAttribute('data-lucide', isError ? 'alert-circle' : 'check-circle');
+            t.className = `fixed bottom-6 right-6 z-[100] flex items-center gap-3 px-5 py-4 rounded-xl shadow-2xl font-bold text-sm pointer-events-none transition-all show ${isError ? 'bg-red-600 text-white' : 'bg-green-600 text-white'}`;
+            lucide.createIcons();
+            setTimeout(() => { t.classList.remove('show'); }, 3000);
+        }
+
+        // --- VALIDATION ---
+        function validateEmail() {
+            const email = document.getElementById('login-email').value;
+            const errorDiv = document.getElementById('email-error');
+            const isValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+            errorDiv.classList.toggle('hidden', isValid);
+        }
+
+        // --- AUTH ---
+        function handleLogin(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btn-login');
+            const originalText = btn.innerText;
+            btn.innerText = "Checking...";
+            btn.disabled = true;
+            document.getElementById('loading-overlay').classList.remove('hidden');
+
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'admin_login', email: document.getElementById('login-email').value, password: document.getElementById('login-pwd').value }) })
+            .then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('admin-name').innerText = d.admin.name;
+                    document.getElementById('auth-layout').classList.add('hidden');
+                    document.getElementById('app-layout').classList.remove('hidden');
+                    fetchInitialData();
+                    switchTab('dashboard');
+                } else {
+                    document.getElementById('login-error').innerText = d.message;
+                    document.getElementById('login-error').classList.remove('hidden');
+                    btn.innerText = originalText;
+                    btn.disabled = false;
+                }
+            }).catch(() => {
+                document.getElementById('login-error').innerText = "Server connection failed.";
+                document.getElementById('login-error').classList.remove('hidden');
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }).finally(() => {
+                document.getElementById('loading-overlay').classList.add('hidden');
+            });
+        }
+
+        function checkSession() {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'check_session' }) })
+            .then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('admin-name').innerText = d.admin.name;
+                    document.getElementById('auth-layout').classList.add('hidden');
+                    document.getElementById('app-layout').classList.remove('hidden');
+                    fetchInitialData();
+                    switchTab('dashboard');
+                }
+            }).catch(() => {});
+        }
+
+        function adminLogout() {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'admin_logout' }) })
+            .then(() => {
+                location.reload();
+            });
+        }
+
+        // --- NAV ---
+        function switchTab(tab) {
+            document.querySelectorAll('.view-pane').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`${tab}-view`).classList.add('active');
+            document.getElementById(`tab-${tab}`).classList.add('active');
+            
+            if(tab === 'dashboard') fetchDashboardStats();
+            if(tab === 'contacts') fetchContacts();
+            if(tab === 'apar') fetchInvoices();
+            if(tab === 'ledger') fetchGL();
+            if(tab === 'budget') fetchBudgets();
+            if(tab === 'reports') fetchProfitLoss();
+        }
+
+        const formatMoney = (n) => new Intl.NumberFormat('en-PH', {style:'currency', currency:'PHP'}).format(n);
+
+        // --- DATA FETCHERS ---
+        function fetchInitialData() {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'get_dropdown_data' }) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    ACCOUNTS = d.data.accounts;
+                    const filteredAccounts = ACCOUNTS.filter(a => !['1000', '2000', '1200'].includes(a.account_code));
+                    document.getElementById('tx-account').innerHTML = filteredAccounts.map(a => `<option value="${a.id}">${a.account_code} - ${a.account_name} (${a.account_type})</option>`).join('');
+                }
+            });
+            fetchContacts(true); 
+        }
+
+        function fetchDashboardStats() {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'get_dashboard_stats' }) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('stat-cash').innerText = formatMoney(d.data.cash_balance);
+                    document.getElementById('stat-ar').innerText = formatMoney(d.data.ar_balance);
+                    document.getElementById('stat-ap').innerText = formatMoney(d.data.ap_balance);
+                }
+            });
+        }
+
+        // --- CONTACTS LOGIC ---
+        function fetchContacts(silent = false) {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'get_contacts' }) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    CONTACTS = d.data;
+                    if(!silent) {
+                        document.getElementById('contacts-table').innerHTML = d.data.map(c => `
+                            <tr class="hover:bg-[#fdf8f5] transition-colors"><td class="p-6 font-bold text-[#4a332a]">${c.contact_name}</td><td class="p-6">${c.contact_type === 'Customer' ? '<span class="text-blue-600 bg-blue-50 px-3 py-1 rounded-lg text-xs font-bold">Customer</span>' : '<span class="text-amber-600 bg-amber-50 px-3 py-1 rounded-lg text-xs font-bold">Supplier</span>'}</td><td class="p-6 text-gray-500">${c.email || '-'}</td><td class="p-6 text-gray-500">${c.phone || '-'}</td></tr>
+                        `).join('');
+                    }
+                }
+            });
+        }
+
+        function submitContact(e) {
+            e.preventDefault();
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            const payload = { action: 'add_contact', contact_type: document.getElementById('cnt-type').value, contact_name: document.getElementById('cnt-name').value, email: document.getElementById('cnt-email').value, phone: document.getElementById('cnt-phone').value };
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify(payload) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('contact-modal').classList.add('hidden');
+                    e.target.reset();
+                    fetchContacts(); 
+                    showToast("Contact Saved.");
+                } else showToast(d.message, true);
+            }).finally(() => {
+                document.getElementById('loading-overlay').classList.add('hidden');
+            });
+        }
+
+        // --- AP / AR INVOICING LOGIC ---
+        function openInvoiceModal() {
+            document.getElementById('inv-contact').innerHTML = CONTACTS.map(c => `<option value="${c.id}">${c.contact_name} (${c.contact_type})</option>`).join('');
+            document.getElementById('inv-issue').value = new Date().toISOString().split('T')[0];
+            document.getElementById('invoice-modal').classList.remove('hidden');
+        }
+
+        function submitInvoice(e) {
+            e.preventDefault();
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            const payload = {
+                action: 'add_invoice', type: document.getElementById('inv-type').value, invoice_number: document.getElementById('inv-num').value, contact_id: document.getElementById('inv-contact').value, issue_date: document.getElementById('inv-issue').value, due_date: document.getElementById('inv-due').value, total_amount: document.getElementById('inv-amount').value, description: document.getElementById('inv-desc').value
+            };
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify(payload) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('invoice-modal').classList.add('hidden');
+                    e.target.reset();
+                    fetchInvoices();
+                    fetchDashboardStats();
+                    showToast("Document Generated Successfully.");
+                } else showToast(d.message, true);
+            }).finally(() => {
+                document.getElementById('loading-overlay').classList.add('hidden');
+            });
+        }
+
+        function fetchInvoices() {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'get_invoices' }) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('apar-table').innerHTML = d.data.map(i => {
+                        let typeBadge = i.type === 'Receivable' ? '<span class="text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs font-bold border border-blue-100">AR</span>' : '<span class="text-red-600 bg-red-50 px-2 py-1 rounded text-xs font-bold border border-red-100">AP</span>';
+                        let statusBadge = i.status === 'Paid' ? 'text-green-600 font-bold' : (i.status === 'Overdue' ? 'text-red-600 font-bold' : 'text-amber-600 font-bold');
+                        
+                        let actionBtn = i.status !== 'Paid' ? 
+                            `<button onclick="openPaymentModal(${i.id}, '${i.type}', '${i.invoice_number}', ${i.balance_due})" class="bg-[#fdf8f5] text-[#5c4033] border border-[#e8dcd5] hover:bg-[#e8dcd5] px-4 py-2 rounded-lg text-xs font-bold shadow-sm transition-colors">${i.type === 'Receivable' ? 'Receive Funds' : 'Pay Bill'}</button>` 
+                            : `<span class="text-gray-400 text-xs font-bold"><i data-lucide="check" class="w-4 h-4 inline text-green-500"></i> Settled</span>`;
+
+                        return `<tr class="hover:bg-[#fdf8f5] transition-colors"><td class="p-6 font-bold text-[#4a332a]">${i.invoice_number}<br><span class="text-xs text-gray-500 font-normal truncate max-w-[200px] block mt-1">${i.description}</span></td><td class="p-6">${typeBadge} <span class="font-medium text-gray-700 ml-1">${i.contact_name}</span></td><td class="p-6 text-xs text-gray-500">Issued: <span class="font-medium text-gray-700">${i.issue_date}</span><br>Due: <span class="${i.status==='Overdue'?'text-red-500 font-bold':'font-medium text-gray-700'}">${i.due_date}</span></td><td class="p-6 font-mono text-gray-600">${formatMoney(i.total_amount)}</td><td class="p-6 font-mono font-bold text-[#5c4033] text-lg">${formatMoney(i.balance_due)}</td><td class="p-6 ${statusBadge}">${i.status}</td><td class="p-6 text-right">${actionBtn}</td></tr>`;
+                    }).join('');
+                    lucide.createIcons();
+                }
+            });
+        }
+
+        // --- TRANSACTIONS & GL LOGIC ---
+        function submitTransaction(e) {
+            e.preventDefault();
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            const payload = { action: 'process_transaction', transaction_type: document.getElementById('tx-type').value, account_id: document.getElementById('tx-account').value, amount: document.getElementById('tx-amount').value, description: document.getElementById('tx-desc').value };
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify(payload) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    showToast("Transaction recorded to Ledger!");
+                    e.target.reset();
+                    document.getElementById('tx-date').value = new Date().toISOString().split('T')[0];
+                } else showToast(d.message, true);
+            }).finally(() => {
+                document.getElementById('loading-overlay').classList.add('hidden');
+            });
+        }
+
+        function fetchGL() {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'get_gl' }) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('gl-table').innerHTML = d.data.map((l, index) => {
+                        let isDebit = parseFloat(l.debit) > 0;
+                        return `<tr class="hover:bg-[#fdf8f5] ${index % 2 !== 0 ? 'border-b-[3px] border-[#e8dcd5]' : 'border-b border-[#f0e4dd]'}">
+                            <td class="p-4 text-xs text-gray-500 whitespace-nowrap">${l.entry_date}</td>
+                            <td class="p-4 text-sm font-medium text-gray-700 max-w-xs truncate">${l.je_desc}</td>
+                            <td class="p-4 text-sm ${isDebit?'':'pl-8 text-gray-500'}"><span class="font-mono text-xs text-gray-400 mr-2">${l.account_code}</span> ${l.account_name}</td>
+                            <td class="p-4 text-right font-mono ${isDebit ? 'font-bold text-gray-900' : 'text-gray-300'}">${isDebit ? formatMoney(l.debit) : '-'}</td>
+                            <td class="p-4 text-right font-mono ${!isDebit ? 'font-bold text-gray-900' : 'text-gray-300'}">${!isDebit ? formatMoney(l.credit) : '-'}</td>
+                        </tr>`;
+                    }).join('');
+                }
+            });
+        }
+
+        // --- INVOICE PAYMENT LOGIC ---
+        function openPaymentModal(id, type, invNum, balance) {
+            document.getElementById('pay-inv-id').value = id; document.getElementById('pay-inv-type').value = type === 'Receivable' ? 'Collection' : 'Disbursement';
+            document.getElementById('pay-modal-title').innerText = type === 'Receivable' ? `Receive: ${invNum}` : `Pay Bill: ${invNum}`;
+            document.getElementById('pay-balance').innerText = formatMoney(balance);
+            document.getElementById('pay-amount').value = balance; document.getElementById('pay-amount').max = balance;
+            document.getElementById('pay-desc').value = `Payment for ${invNum}`;
+            document.getElementById('btn-submit-pay').innerHTML = type === 'Receivable' ? '<i data-lucide="check-circle" class="w-5 h-5"></i> Record Collection' : '<i data-lucide="arrow-up-right" class="w-5 h-5"></i> Disburse Funds';
+            document.getElementById('payment-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function submitInvoicePayment(e) {
+            e.preventDefault();
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'process_transaction', transaction_type: document.getElementById('pay-inv-type').value, invoice_id: document.getElementById('pay-inv-id').value, account_id: 0, amount: document.getElementById('pay-amount').value, description: document.getElementById('pay-desc').value }) })
+            .then(r=>r.json()).then(d => {
+                if(d.status === 'success') { showToast("Payment processed & logged in General Ledger!"); document.getElementById('payment-modal').classList.add('hidden'); fetchInvoices(); } 
+                else showToast(d.message, true);
+            });
+        }
+
+        function fetchBudgets() {
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'get_budgets' }) }).then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    document.getElementById('budgets-container').innerHTML = d.data.map(b => {
+                        const spent = parseFloat(b.actual_spend); const limit = parseFloat(b.budget_amount); const pct = Math.min((spent / limit) * 100, 100);
+                        let barColor = 'bg-green-500'; if(pct > 75) barColor = 'bg-amber-500'; if(pct >= 95) barColor = 'bg-red-500';
+                        return `
+                        <div class="bg-white border border-[#e8dcd5] p-8 rounded-3xl shadow-sm">
+                            <div class="flex justify-between items-center mb-6">
+                                <div><p class="font-bold font-serif text-[#4a332a] text-xl mb-1">${b.account_name}</p><p class="text-xs text-gray-500 uppercase tracking-wider font-bold">Period: ${b.period_month}</p></div>
+                                <div class="text-right"><p class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Utilized</p><p class="font-bold text-2xl ${pct >= 100 ? 'text-red-600' : 'text-[#5c4033]'}">${pct.toFixed(1)}%</p></div>
+                            </div>
+                            <div class="w-full bg-[#f0e4dd] rounded-full h-4 mb-4 overflow-hidden shadow-inner"><div class="${barColor} h-4 rounded-full transition-all duration-1000" style="width: ${pct}%"></div></div>
+                            <div class="flex justify-between text-sm"><span class="text-gray-500">Actual Spend: <b class="text-[#4a332a] font-mono ml-1 text-lg">${formatMoney(spent)}</b></span><span class="text-gray-400">Budget Limit: ${formatMoney(limit)}</span></div>
+                        </div>`;
+                    }).join('');
+                }
+            });
+        }
+
+        // --- PROFIT AND LOSS (P&L) LOGIC ---
+        function fetchProfitLoss() {
+            const selectedMonth = document.getElementById('pl-month').value;
+            document.getElementById('pl-date-label').innerText = `For the Month Ending: ${selectedMonth}`;
+
+            fetch('finance_api.php', { method: 'POST', body: JSON.stringify({ action: 'generate_pl', month: selectedMonth }) })
+            .then(r=>r.json()).then(d => {
+                if(d.status === 'success') {
+                    // Revenues
+                    if (d.data.revenues.length === 0) {
+                        document.getElementById('pl-revenues').innerHTML = '<p class="italic text-gray-400 text-xs">No revenue recorded this month.</p>';
+                    } else {
+                        document.getElementById('pl-revenues').innerHTML = d.data.revenues.map(r => `
+                            <div class="flex justify-between"><span>${r.account_name}</span><span class="font-mono">${formatMoney(r.balance)}</span></div>
+                        `).join('');
+                    }
+                    document.getElementById('pl-total-rev').innerText = formatMoney(d.data.total_revenue);
+
+                    // Expenses
+                    if (d.data.expenses.length === 0) {
+                        document.getElementById('pl-expenses').innerHTML = '<p class="italic text-gray-400 text-xs">No expenses recorded this month.</p>';
+                    } else {
+                        document.getElementById('pl-expenses').innerHTML = d.data.expenses.map(e => `
+                            <div class="flex justify-between"><span>${e.account_name}</span><span class="font-mono text-red-500">${formatMoney(e.balance)}</span></div>
+                        `).join('');
+                    }
+                    document.getElementById('pl-total-exp').innerText = formatMoney(d.data.total_expense);
+
+                    // Net Income
+                    document.getElementById('pl-net-income').innerText = formatMoney(d.data.net_income);
+                    
+                    const niEl = document.getElementById('pl-net-income');
+                    if (d.data.net_income < 0) {
+                        niEl.classList.add('text-red-300');
+                        niEl.classList.remove('text-[#f5e6de]');
+                    } else {
+                        niEl.classList.remove('text-red-300');
+                        niEl.classList.add('text-[#f5e6de]');
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
